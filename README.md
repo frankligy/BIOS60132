@@ -2,9 +2,10 @@
 BIOS40132/60132: Introduction to Computational Genomics, University of Notre Dame, Fall semester 2026
 
 ## Schedule
-All slides are available at [].
+All slides are available at [slides](https://github.com/frankligy/BIOS60132/tree/main/slides).
 
-All codes are available at [].
+All codes are available at [codes](https://github.com/frankligy/BIOS60132/tree/main/codes).
+
 | Date | Module | Topic |
 |---|---|---|
 | 8/25/26 |  | Introduction of syllabus |
