@@ -1,0 +1,108 @@
+#!/bin/bash
+
+#$ -pe smp 4
+#$ -q long
+#$ -N course
+
+# https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE208533
+# https://www.ncbi.nlm.nih.gov/Traces/study/?acc=PRJNA820000&o=acc_s%3Aa
+
+# module load bio
+# declare -a samples=(
+#     SRR18486159
+#     SRR18486158
+#     SRR18486169
+#     SRR18486168
+#     SRR18486167
+#     SRR18486166
+# )
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 6 -I {} bash -c "fasterq-dump -e 20 {}"
+# for f in *.fastq; do echo $f; done | xargs -n 1 -P 6 -I {} bash -c "gzip {}"
+
+
+# module load bio
+# mkdir ./fastqc_result
+# for f in ./fastq/*.fastq.gz; do echo $f; done | xargs -n 1 -P 6 -I {} bash -c "fastqc {} -o ./fastqc_result"
+# multiqc ./fastqc_result -o ./multiqc_result
+
+# module load bio
+
+# function trimming () {
+
+#     SAMPLE=$1
+#     cutadapt -q 20,20 \
+#              -e 0.1 -O 3 \
+#              -m 15 \
+#              --pair-filter any \
+#              -a CTGTCTCTTATA -A CTGTCTCTTATA \
+#              -o ./trimmed_fastq/${SAMPLE}_trimmed_1.fastq.gz \
+#              -p ./trimmed_fastq/${SAMPLE}_trimmed_2.fastq.gz \
+#              ./fastq/${SAMPLE}_1.fastq.gz ./fastq/${SAMPLE}_2.fastq.gz
+# }
+
+# declare -a samples=(
+#     SRR18486159
+#     SRR18486158
+#     SRR18486169
+#     SRR18486168
+#     SRR18486167
+#     SRR18486166
+# )
+# export -f trimming
+# export TMPDIR=./
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 6 -I {} bash -c "trimming {}"
+
+# module load bio
+# mkdir ./fastqc_result_trimmed
+# for f in ./trimmed_fastq/*.fastq.gz; do echo $f; done | xargs -n 1 -P 6 -I {} bash -c "fastqc {} -o ./fastqc_result_trimmed"
+# multiqc ./fastqc_result_trimmed -o ./multiqc_result_trimmed
+
+
+function aligning () {
+    SAMPLE=$1
+    STAR=/groups/gbcf/genomics/projects/2026/20260911_GBCF-NL-3945/star_272a_env/bin/STAR
+    STAR_INDEX=/groups/gbcf/genomics/projects/2026/20260911_GBCF-NL-3945/star_index
+    ${STAR} --genomeDir ${STAR_INDEX} \
+            --readFilesIn ./trimmed_fastq/${SAMPLE}_trimmed_1.fastq.gz ./trimmed_fastq/${SAMPLE}_trimmed_2.fastq.gz \
+            --readFilesCommand gunzip -c \
+            --outSAMtype BAM SortedByCoordinate \
+            --quantMode GeneCounts \
+            --outFileNamePrefix ./star_output/${SAMPLE}_trimmed_
+    samtools index ./star_output/${SAMPLE}_trimmed_Aligned.sortedByCoord.out.bam
+}
+
+declare -a samples=(
+    SRR18486159
+    SRR18486158
+    SRR18486169
+    SRR18486168
+    SRR18486167
+    SRR18486166
+)
+export -f aligning
+export TMPDIR=./
+for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 4 -I {} bash -c "aligning {}"
+
+
+module load bio
+function gene_counting () {
+    SAMPLE=$1
+    samtools sort -n -@ 8 -o ./star_output/${SAMPLE}_trimmed_Aligned.sortedByName.out.bam ./star_output/${SAMPLE}_trimmed_Aligned.sortedByCoord.out.bam
+    featureCounts -T 1 -s 2 -p --countReadPairs -M --fraction -t exon -g gene_id \
+                  -a /groups/gbcf/genomics/projects/2026/20260911_GBCF-NL-3945/gencode.v44.annotation.gtf \
+                  -o ./star_output/${SAMPLE}_trimmed_featureCounts.txt ./star_output/${SAMPLE}_trimmed_Aligned.sortedByName.out.bam
+}
+
+declare -a samples=(
+    SRR18486159
+    SRR18486158
+    SRR18486169
+    SRR18486168
+    SRR18486167
+    SRR18486166
+)
+export -f gene_counting
+export TMPDIR=./
+for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 4 -I {} bash -c "gene_counting {}"
+
+

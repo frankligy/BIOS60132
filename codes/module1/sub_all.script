@@ -1,0 +1,55 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N course
+
+
+# module load bio
+# fasterq-dump -e 20 SRR4235534
+# gzip SRR4235534_1.fastq
+# gzip SRR4235534_2.fastq
+
+# module load conda
+# ./seqkit_env/bin/seqkit sample -n 250000 -s 42 SRR4235534_1.fastq.gz -o SRR4235534_subsample_R1.fastq.gz
+# ./seqkit_env/bin/seqkit sample -n 250000 -s 42 SRR4235534_2.fastq.gz -o SRR4235534_subsample_R2.fastq.gz
+
+# module load bio
+# fastqc SRR4235534_subsample_R1.fastq.gz
+# fastqc SRR4235534_subsample_R2.fastq.gz
+
+# module load bio
+# multiqc ./ # assuming fastqc html is in current directory
+
+# module load bio
+# cutadapt -q 20 \
+#          -e 0.1 -O 3 \
+#          -m 20 \
+#          --pair-filter any \
+#          -a AGATCGGAAGAGC -A AGATCGGAAGAGC \
+#          -o SRR4235534_subsample_trimmed_R1.fastq.gz \
+#          -p SRR4235534_subsample_trimmed_R2.fastq.gz \
+#          SRR4235534_subsample_R1.fastq.gz SRR4235534_subsample_R2.fastq.gz
+
+
+# module load bio
+# STAR --runMode genomeGenerate \
+#      --genomeDir ./star_human_genome_index \
+#      --genomeFastaFiles ./hg38.fa \
+#      --sjdbGTFfile ./hg38.knownGene.gtf
+
+
+# module load bio
+# STAR --genomeDir /groups/gli9/course_bios40132/star_human_genome_index \
+#      --readFilesIn SRR4235534_subsample_trimmed_R1.fastq.gz SRR4235534_subsample_trimmed_R2.fastq.gz \
+#      --readFilesCommand gunzip -c \
+#      --outSAMtype BAM SortedByCoordinate \
+#      --quantMode GeneCounts \
+#      --outFileNamePrefix SRR4235534_subsample_trimmed_
+
+
+# module load bio
+# samtools index SRR4235534_subsample_trimmed_Aligned.sortedByCoord.out.bam
+
+module load bio
+samtools view SRR4235534_subsample_trimmed_Aligned.sortedByCoord.out.bam | head -n 10 > first_10_lines.txt

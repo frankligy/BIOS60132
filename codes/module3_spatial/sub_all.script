@@ -1,0 +1,28 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N spatial
+
+# download data https://www.10xgenomics.com/datasets/visium-hd-three-prime-mouse-brain-fresh-frozen
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_barcode_mappings.parquet
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_binned_outputs.tar.gz
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_cloupe_008um.cloupe
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_cloupe_cell.cloupe
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_feature_slice.h5
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_metrics_summary.csv
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_molecule_info.h5
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_segmented_outputs.tar.gz
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_spatial.tar.gz
+curl -O https://cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_3prime_Mouse_Brain/Visium_HD_3prime_Mouse_Brain_web_summary.html
+
+
+# demultiplex, deduplicate, QC, trimming and alignment
+# ./spaceranger-4.0.1/bin/spaceranger count --id=demo \
+#     --transcriptome=./refdata-gex-GRCh38-2024-A \
+#     --fastqs=./demo_data/Visium_HD_3prime_Human_Ovarian_Cancer_fastqs \
+#     --slide=H1-N3KXRGQ \
+#     --area=A1 \
+#     --cytaimage=./demo_data/Visium_HD_3prime_Human_Ovarian_Cancer_image.tif \
+#     --image=./demo_data/Visium_HD_3prime_Human_Ovarian_Cancer_tissue_image.btf \
+#     --create-bam=false

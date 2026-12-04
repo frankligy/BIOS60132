@@ -1,0 +1,348 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N course
+
+# launch an interactive session
+qrsh -q long -pe smp 1 -N test
+
+# download
+module load bio
+declare -a samples=(
+SRR24707453
+SRR24707455
+SRR24707463
+SRR24707472
+SRR24707473
+SRR24707529
+SRR24707555
+SRR24707556
+SRR24707558
+SRR24707559
+SRR24707562
+SRR24707563
+SRR24707564
+SRR24707565
+SRR24707566
+SRR24707567
+SRR24707568
+SRR24707569
+SRR24707570
+SRR24707573
+SRR24707574
+SRR24707575
+SRR24707578
+SRR24707579
+SRR24707580
+SRR24707590
+SRR24707591
+SRR24707592
+SRR24707596
+SRR24707597
+SRR24707452
+SRR24707464
+SRR24707474
+SRR24707475
+SRR24707476
+SRR24707477
+SRR24707478
+SRR24707479
+SRR24707489
+SRR24707518
+SRR24707535
+SRR24707546
+SRR24707554
+SRR24707557
+SRR24707560
+SRR24707561
+SRR24707571
+SRR24707572
+SRR24707576
+SRR24707577
+SRR24707581
+SRR24707582
+SRR24707583
+SRR24707584
+SRR24707593
+SRR24707594
+SRR24707595
+SRR24707598
+SRR24707599
+SRR24707600
+)
+for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 10 -I {} bash -c "fasterq-dump -e 20 {}"
+for f in *.fastq; do echo $f; done | xargs -n 1 -P 10 -I {} bash -c "gzip {}"
+for f in *.fastq.gz; do mv $f ../elife/FTO; done 
+
+# QC
+module load bio
+mkdir ./fastqc_result
+for f in ../elife/FTO/*.fastq.gz; do echo $f; done | xargs -n 1 -P 10 -I {} bash -c "fastqc {} -o ./fastqc_result"
+multiqc ./fastqc_result -o ./multiqc_result
+
+# trim
+module load bio
+mkdir ./trimmed
+function trimming () {
+
+    SAMPLE=$1
+    cutadapt -e 0.1 -O 3 \
+             -n 1 \
+             --discard-untrimmed \
+             --pair-filter any \
+             -g ACTCCTACGGGAGGCAGCAG -G GGACTACHVGGGTWTCTAAT \
+             -o ./trimmed/${SAMPLE}_trimmed_1.fastq.gz \
+             -p ./trimmed/${SAMPLE}_trimmed_2.fastq.gz \
+             /groups/gli9/course_bios40132/elife/FTO/${SAMPLE}_1.fastq.gz /groups/gli9/course_bios40132/elife/FTO/${SAMPLE}_2.fastq.gz
+}
+
+declare -a samples=(
+SRR24707453
+SRR24707455
+SRR24707463
+SRR24707472
+SRR24707473
+SRR24707529
+SRR24707555
+SRR24707556
+SRR24707558
+SRR24707559
+SRR24707562
+SRR24707563
+SRR24707564
+SRR24707565
+SRR24707566
+SRR24707567
+SRR24707568
+SRR24707569
+SRR24707570
+SRR24707573
+SRR24707574
+SRR24707575
+SRR24707578
+SRR24707579
+SRR24707580
+SRR24707590
+SRR24707591
+SRR24707592
+SRR24707596
+SRR24707597
+SRR24707452
+SRR24707464
+SRR24707474
+SRR24707475
+SRR24707476
+SRR24707477
+SRR24707478
+SRR24707479
+SRR24707489
+SRR24707518
+SRR24707535
+SRR24707546
+SRR24707554
+SRR24707557
+SRR24707560
+SRR24707561
+SRR24707571
+SRR24707572
+SRR24707576
+SRR24707577
+SRR24707581
+SRR24707582
+SRR24707583
+SRR24707584
+SRR24707593
+SRR24707594
+SRR24707595
+SRR24707598
+SRR24707599
+SRR24707600
+)
+export -f trimming
+export TMPDIR=./
+for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 10 -I {} bash -c "trimming {}"
+
+# post-trim QC
+module load bio
+mkdir ./fastqc_result_trimmed
+for f in ./trimmed/*.fastq.gz; do echo $f; done | xargs -n 1 -P 5 -I {} bash -c "fastqc {} -o ./fastqc_result_trimmed"
+multiqc ./fastqc_result_trimmed -o ./multiqc_result_trimmed
+
+# install dada2 container and then run R code in it
+# apptainer build dada2.sif docker://blekhmanlab/dada2
+cp /groups/gli9/course_bios40132/elife/silva_nr99_v138.2_toSpecies_trainset.fa.gz ./trimmed
+apptainer shell -B ./trimmed:/mnt /groups/gli9/course_bios40132/elife/dada2.sif
+R
+
+# post-filter QC
+module load bio
+mkdir ./fastqc_result_filtered
+for f in ./trimmed/filtered/*.fastq.gz; do echo $f; done | xargs -n 1 -P 5 -I {} bash -c "fastqc {} -o ./fastqc_result_filtered"
+multiqc ./fastqc_result_filtered -o ./multiqc_result_filtered
+
+# install qiime2 container and then run qimme2 code in it
+# https://view.qiime2.org/
+# apptainer build qiime2-workshop-2026.10.sif docker://quay.io/qiime2/qiime2-workshop:2026.10
+cp ./metadata.tsv ./trimmed
+apptainer shell -B ./trimmed:/data /groups/gli9/course_bios40132/elife/qiime2-workshop-2026.10.sif
+
+# prepare compatible inputs
+biom convert \
+  -i /data/qiime2_input/feature-table.tsv \
+  -o /data/qiime2_input/feature-table.biom \
+  --table-type="OTU table" \
+  --to-hdf5
+
+qiime tools import \
+  --input-path /data/qiime2_input/feature-table.biom \
+  --type 'FeatureTable[Frequency]' \
+  --input-format BIOMV210Format \
+  --output-path /data/qiime2_input/table.qza
+
+qiime tools import \
+  --input-path /data/qiime2_input/rep-seqs.fasta \
+  --type 'FeatureData[Sequence]' \
+  --output-path /data/qiime2_input/rep-seqs.qza
+
+qiime tools import \
+  --input-path /data/qiime2_input/taxonomy.tsv \
+  --type 'FeatureData[Taxonomy]' \
+  --input-format TSVTaxonomyFormat \
+  --output-path /data/qiime2_input/taxonomy.qza
+
+# simple summary
+mkdir -p /data/qiime2_results
+
+qiime taxa filter-table \
+  --i-table /data/qiime2_input/table.qza \
+  --i-taxonomy /data/qiime2_input/taxonomy.qza \
+  --p-exclude Mitochondria,Chloroplast \
+  --o-filtered-table /data/qiime2_results/table-filtered.qza
+
+qiime feature-table summarize \
+  --i-table /data/qiime2_results/table-filtered.qza \
+  --m-metadata-file /data/metadata.tsv \
+  --o-summary /data/qiime2_results/filtered-table-summary.qzv \
+  --o-feature-frequencies /data/qiime2_results/filtered-feature-frequencies.qza \
+  --o-sample-frequencies /data/qiime2_results/filtered-sample-frequencies.qza
+
+qiime feature-table tabulate-seqs \
+  --i-data /data/qiime2_input/rep-seqs.qza \
+  --o-visualization /data/qiime2_results/rep-seqs.qzv
+
+
+# barplot
+qiime taxa barplot \
+  --i-table /data/qiime2_results/table-filtered.qza \
+  --i-taxonomy /data/qiime2_input/taxonomy.qza \
+  --m-metadata-file /data/metadata.tsv \
+  --o-visualization /data/qiime2_results/taxa-barplot.qzv
+
+
+# alpha rarefaction
+qiime phylogeny align-to-tree-mafft-fasttree \
+  --i-sequences /data/qiime2_input/rep-seqs.qza \
+  --o-alignment /data/qiime2_results/aligned-rep-seqs.qza \
+  --o-masked-alignment /data/qiime2_results/masked-aligned-rep-seqs.qza \
+  --o-tree /data/qiime2_results/unrooted-tree.qza \
+  --o-rooted-tree /data/qiime2_results/rooted-tree.qza
+
+qiime diversity alpha-rarefaction \
+  --i-table /data/qiime2_results/table-filtered.qza \
+  --i-phylogeny /data/qiime2_results/rooted-tree.qza \
+  --p-max-depth 3000 \
+  --m-metadata-file /data/metadata.tsv \
+  --o-visualization /data/qiime2_results/alpha-rarefaction.qzv
+
+# diversity alpha and beta
+qiime diversity core-metrics-phylogenetic \
+  --i-phylogeny /data/qiime2_results/rooted-tree.qza \
+  --i-table /data/qiime2_results/table-filtered.qza \
+  --p-sampling-depth 1000 \
+  --m-metadata-file /data/metadata.tsv \
+  --output-dir /data/qiime2_results/core-metrics
+
+qiime diversity alpha-group-significance \
+  --i-alpha-diversity /data/qiime2_results/core-metrics/shannon_vector.qza \
+  --m-metadata-file /data/metadata.tsv \
+  --o-visualization /data/qiime2_results/shannon-group-significance.qzv
+
+qiime diversity beta-group-significance \
+  --i-distance-matrix /data/qiime2_results/core-metrics/bray_curtis_distance_matrix.qza \
+  --m-metadata-file /data/metadata.tsv \
+  --m-metadata-column Group \
+  --p-method permanova \
+  --p-pairwise \
+  --o-visualization /data/qiime2_results/bray-curtis-permanova.qzv
+
+# relative tables
+for level in 2 3 4 5 6 7
+do
+  qiime taxa collapse \
+    --i-table /data/qiime2_results/table-filtered.qza \
+    --i-taxonomy /data/qiime2_input/taxonomy.qza \
+    --p-level $level \
+    --o-collapsed-table /data/qiime2_results/taxa-level-${level}-counts.qza
+
+  qiime feature-table relative-frequency \
+    --i-table /data/qiime2_results/taxa-level-${level}-counts.qza \
+    --o-relative-frequency-table /data/qiime2_results/taxa-level-${level}-relative.qza
+
+  mkdir -p /data/qiime2_results/taxa-level-${level}-relative
+
+  qiime tools export \
+    --input-path /data/qiime2_results/taxa-level-${level}-relative.qza \
+    --output-path /data/qiime2_results/taxa-level-${level}-relative
+
+  biom convert \
+    -i /data/qiime2_results/taxa-level-${level}-relative/feature-table.biom \
+    -o /data/qiime2_results/taxa-level-${level}-relative/feature-table.tsv \
+    --to-tsv
+done
+
+# generate compatible outputs for picrust2
+mkdir -p /data/picrust2_input/sequences
+mkdir -p /data/picrust2_input/table
+
+qiime taxa filter-seqs \
+  --i-sequences /data/qiime2_input/rep-seqs.qza \
+  --i-taxonomy /data/qiime2_input/taxonomy.qza \
+  --p-exclude Mitochondria,Chloroplast \
+  --o-filtered-sequences /data/qiime2_results/rep-seqs-filtered.qza
+
+qiime tools export \
+  --input-path /data/qiime2_results/rep-seqs-filtered.qza \
+  --output-path /data/picrust2_input/sequences
+
+qiime tools export \
+  --input-path /data/qiime2_results/table-filtered.qza \
+  --output-path /data/picrust2_input/table
+
+# download picrust2 container and run picrust2 in it
+# apptainer build picrust2-2.6.4.sif docker://quay.io/biocontainers/picrust2:2.6.4--pyhdfd78af_0
+apptainer shell -B ./trimmed:/data /groups/gli9/course_bios40132/elife/picrust2-2.6.4.sif
+# /usr/local/bin/picrust2_pipeline.py -s /data/picrust2_input/sequences/dna-sequences.fasta \
+#     -i /data/picrust2_input/table/feature-table.biom \
+#     -o /data/picrust2_results \
+#     -p 8
+
+python -c '
+import sys
+import runpy
+
+sys.setrecursionlimit(10000)
+sys.argv = [
+    "picrust2_pipeline.py",
+    "-s", "/data/picrust2_input/sequences/dna-sequences.fasta",
+    "-i", "/data/picrust2_input/table/feature-table.biom",
+    "-o", "/data/picrust2_results",
+    "-p", "8"
+]
+runpy.run_path("/usr/local/bin/picrust2_pipeline.py", run_name="__main__")
+'
+
+
+gunzip /data/picrust2_results/EC_metagenome_out/pred_metagenome_unstrat.tsv.gz
+gunzip /data/picrust2_results/KO_metagenome_out/pred_metagenome_unstrat.tsv.gz
+gunzip /data/picrust2_results/pathways_out/path_abun_unstrat.tsv.gz

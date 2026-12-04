@@ -1,0 +1,180 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N course
+
+# https://www.ncbi.nlm.nih.gov/Traces/study/?acc=SRP162370&o=acc_s%3Aa
+# SRR7890850 HCC1395 breast cancer
+# SRR7890851 HCC1395_BL B lymphoblast
+
+# module load bio
+# declare -a samples=(
+#     SRR7890850
+#     SRR7890851
+# )
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 2 -I {} bash -c "fasterq-dump -e 20 {}"
+# for f in *.fastq; do echo $f; done | xargs -n 1 -P 6 -I {} bash -c "gzip {}"
+
+# module load bio
+# mkdir ./fastqc_result
+# for f in ./fastq/*.fastq.gz; do echo $f; done | xargs -n 1 -P 4 -I {} bash -c "fastqc {} -o ./fastqc_result"
+# multiqc ./fastqc_result -o ./multiqc_result
+
+# module load bio
+
+# function trimming () {
+
+#     SAMPLE=$1
+#     cutadapt -q 20,20 \
+#              -e 0.1 -O 3 \
+#              -m 15 \
+#              --pair-filter any \
+#              -a AGATCGGAAGAGC -A AGATCGGAAGAGC \
+#              -o ./trimmed_fastq/${SAMPLE}_trimmed_1.fastq.gz \
+#              -p ./trimmed_fastq/${SAMPLE}_trimmed_2.fastq.gz \
+#              ./fastq/${SAMPLE}_1.fastq.gz ./fastq/${SAMPLE}_2.fastq.gz
+# }
+
+# declare -a samples=(
+#     SRR7890850
+#     SRR7890851
+# )
+# export -f trimming
+# export TMPDIR=./
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 2 -I {} bash -c "trimming {}"
+
+# module load bio
+# mkdir ./fastqc_result_trimmed
+# for f in ./trimmed_fastq/*.fastq.gz; do echo $f; done | xargs -n 1 -P 2 -I {} bash -c "fastqc {} -o ./fastqc_result_trimmed"
+# multiqc ./fastqc_result_trimmed -o ./multiqc_result_trimmed
+
+# module load bio
+# bwa-mem2 index ./hg38.fa
+
+# function aligning () {
+#     module load bio
+#     SAMPLE=$1
+#     bwa-mem2 mem -t 10 \
+#                  ./hg38.fa \
+#                  ./trimmed_fastq/${SAMPLE}_trimmed_1.fastq.gz \
+#                  ./trimmed_fastq/${SAMPLE}_trimmed_2.fastq.gz \
+#                  | samtools view -Sb -o ${SAMPLE}_align.bam
+# }
+
+
+# declare -a samples=(
+#     SRR7890850
+#     SRR7890851
+# )
+# export -f aligning
+# export TMPDIR=./
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 2 -I {} bash -c "aligning {}"
+
+# curl -L -o picard.jar https://github.com/broadinstitute/picard/releases/download/3.5.0/picard.jar
+
+function prepare_bam_for_variant_calling () {
+    module load java
+
+    SAMPLE=$1
+    java -jar picard.jar AddOrReplaceReadGroups \
+        I=${SAMPLE}_align.bam \
+        O=${SAMPLE}_align_with_RG.bam \
+        SORT_ORDER=coordinate \
+        RGID="${SAMPLE}.rg" \
+        RGLB="${SAMPLE}.lib" \
+        RGPL=ILLUMINA \
+        RGPU="${SAMPLE}.unit" \
+        RGSM="${SAMPLE}" \
+        CREATE_INDEX=false
+
+    java -jar picard.jar MarkDuplicates \
+        I=${SAMPLE}_align_with_RG.bam \
+        O=${SAMPLE}_marked_duplicates.bam \
+        M=${SAMPLE}_duplicate_metrics.txt \
+        CREATE_INDEX=true \
+        REMOVE_DUPLICATES=false \
+        VALIDATION_STRINGENCY=SILENT
+
+    rm -rf ${SAMPLE}_align_with_RG.bam
+}
+
+# declare -a samples=(
+#     SRR7890850
+#     SRR7890851
+# )
+# export -f prepare_bam_for_variant_calling
+# export TMPDIR=./
+# for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 2 -I {} bash -c "prepare_bam_for_variant_calling {}"
+
+
+# conda install bioconda::gatk4
+# module load bio
+# samtools faidx -o hg38.fa.fai hg38.fa
+# /groups/gli9/course_bios40132/WES/gatk4_env/bin/gatk CreateSequenceDictionary -R hg38.fa -O hg38.dict
+# we used SureSelect V6+UTR, which is S07604624 based on https://earray.chem.agilent.com/suredesign/static/SureDesign_3.5.4_Release_Notes.pdf
+# ./bigBedToBed https://hgdownload.soe.ucsc.edu/gbdb/hg38/exomeProbesets/S07604624_Regions.bb S07604624_Regions.hg38.bed
+
+
+# tumor_sample=SRR7890850
+# normal_sample=SRR7890851
+
+# module load java
+# /groups/gli9/course_bios40132/WES/gatk4_env/bin/gatk Mutect2 \
+#     -R hg38.fa \
+#     -I ${tumor_sample}_marked_duplicates.bam \
+#     -I ${normal_sample}_marked_duplicates.bam \
+#     -normal ${normal_sample} \
+#     -O somatic.vcf.gz \
+#     -L S07604624_Regions.hg38.bed
+
+# /groups/gli9/course_bios40132/WES/gatk4_env/bin/gatk FilterMutectCalls \
+#     -V somatic.vcf.gz \
+#     -O somatic.vcf.filter.gz \
+#     -R hg38.fa
+
+
+# singularity pull --name vep.sif docker://ensemblorg/ensembl-vep
+# singularity exec vep.sif INSTALL.pl -c $HOME/vep_data -a cf -s homo_sapiens -y GRCh38  # you must install that to $HOME/vep_data, I keep a copy in the working dir
+
+# cp somatic.vcf.filter.gz $HOME/somatic.vcf.filter.gz
+# cp somatic.vcf.filter.gz.tbi $HOME/somatic.vcf.filter.gz.tbi
+
+# singularity exec vep.sif vep \
+#     --dir $HOME/vep_data -i $HOME/somatic.vcf.filter.gz -o $HOME/somatic.vep.vcf.filter.gz --cache --offline \
+#     --compress_output bgzip --everything --force_overwrite --fork 8 --vcf 
+
+# mv $HOME/somatic.vep.vcf.filter.gz somatic.vep.vcf.filter.gz
+# gunzip somatic.vep.vcf.filter.gz
+# mv $HOME/somatic.vep.vcf.filter.gz_summary.html somatic.vep.vcf.filter.gz_summary.html
+
+# rm $HOME/somatic.vcf.filter.gz
+# rm $HOME/somatic.vcf.filter.gz.tbi
+# rm $HOME/somatic.vep.vcf.filter.gz_summary.html
+
+
+
+# module load bio
+# samtools view -bh -P -o SRR7890850_marked_duplicates_chr17.bam SRR7890850_marked_duplicates.bam chr17
+# samtools sort -n SRR7890850_marked_duplicates_chr17.bam -o SRR7890850_marked_duplicates_chr17_qsort.bam
+# bedtools bamtofastq -i SRR7890850_marked_duplicates_chr17_qsort.bam -fq ../demo_wes/SRR7890850_chr17_1.fastq -fq2 ../demo_wes/SRR7890850_chr17_2.fastq
+
+# samtools view -bh -P -o SRR7890851_marked_duplicates_chr17.bam SRR7890851_marked_duplicates.bam chr17
+# samtools sort -n SRR7890851_marked_duplicates_chr17.bam -o SRR7890851_marked_duplicates_chr17_qsort.bam
+# bedtools bamtofastq -i SRR7890851_marked_duplicates_chr17_qsort.bam -fq ../demo_wes/SRR7890851_chr17_1.fastq -fq2 ../demo_wes/SRR7890851_chr17_2.fastq
+
+# cd ../demo_wes
+# for f in *.fastq; do gzip $f; done
+
+
+module load bio
+samtools view -bh -P -o SRR7890850_marked_duplicates_chr13.bam SRR7890850_marked_duplicates.bam chr13
+samtools sort -n SRR7890850_marked_duplicates_chr13.bam -o SRR7890850_marked_duplicates_chr13_qsort.bam
+bedtools bamtofastq -i SRR7890850_marked_duplicates_chr13_qsort.bam -fq ../test_wes/SRR7890850_chr13_1.fastq -fq2 ../test_wes/SRR7890850_chr13_2.fastq
+
+samtools view -bh -P -o SRR7890851_marked_duplicates_chr13.bam SRR7890851_marked_duplicates.bam chr13
+samtools sort -n SRR7890851_marked_duplicates_chr13.bam -o SRR7890851_marked_duplicates_chr13_qsort.bam
+bedtools bamtofastq -i SRR7890851_marked_duplicates_chr13_qsort.bam -fq ../test_wes/SRR7890851_chr13_1.fastq -fq2 ../test_wes/SRR7890851_chr13_2.fastq
+
+cd ../test_wes
+for f in *.fastq; do gzip $f; done

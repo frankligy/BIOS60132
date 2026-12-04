@@ -1,0 +1,30 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N course
+
+# # file structure
+# fastqs/
+# ├── Sample1_S1_L001_R1_001.fastq.gz
+# ├── Sample1_S1_L001_R2_001.fastq.gz
+
+# # create index for reference
+# cellranger mkref \
+#   --genome=./human_hg38_genome_reference \
+#   --fasta=hg38.fa \
+#   --genes=hg38.gtf 
+
+
+# # demultiplex by cells, PCR deduplicates, QC, trimming and alignment
+# cellranger count \
+#   --id=sample_01 \
+#   --transcriptome=./human_hg38_genome_reference \
+#   --fastqs=/path/to/fastqs \
+#   --sample=sample_01 \
+#   --create-bam=true
+
+
+# seurat
+apptainer build seurat.sif docker://satijalab/seurat
+apptainer shell seurat.sif

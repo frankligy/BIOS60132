@@ -1,0 +1,140 @@
+#!/bin/bash
+
+#$ -pe smp 1
+#$ -q long
+#$ -N demo_wes
+
+# submit an interactive job
+qrsh -q long -pe smp 1 -N test
+
+# raw read fastqc and multiqc, skipped
+# module load bio
+# mkdir ./fastqc_result
+# for f in ./*.fastq.gz; do echo $f; done | xargs -n 1 -P 4 -I {} bash -c "fastqc {} -o ./fastqc_result"
+# multiqc ./fastqc_result -o ./multiqc_result
+
+# trimming, skipped
+module load bio
+function trimming () {
+
+    SAMPLE=$1
+    cutadapt -q 20,20 \
+             -e 0.1 -O 3 \
+             -m 15 \
+             --pair-filter any \
+             -a AGATCGGAAGAGC -A AGATCGGAAGAGC \
+             -o ${SAMPLE}_trimmed_1.fastq.gz \
+             -p ${SAMPLE}_trimmed_2.fastq.gz \
+             ${SAMPLE}_1.fastq.gz ${SAMPLE}_2.fastq.gz
+}
+
+declare -a samples=(
+    SRR7890850_chr13
+    SRR7890851_chr13
+)
+export -f trimming
+export TMPDIR=./
+for item in ${samples[@]}; do echo $item; done | xargs -n 1 -P 2 -I {} bash -c "trimming {}"
+
+# trimmed read fastqc and multiqc, skipped
+# module load bio
+# mkdir ./fastqc_result_trimmed
+# for f in *_trimmed_*.fastq.gz; do echo $f; done | xargs -n 1 -P 2 -I {} bash -c "fastqc {} -o ./fastqc_result_trimmed"
+# multiqc ./fastqc_result_trimmed -o ./multiqc_result_trimmed
+
+# build index, skipped
+# module load bio
+# bwa-mem2 index ./hg38.fa
+
+# aligning
+module load bio
+SAMPLE=SRR7890850_chr13
+bwa-mem2 mem -t 10 \
+                /groups/gli9/course_bios40132/WES/hg38.fa \
+                ${SAMPLE}_trimmed_1.fastq.gz \
+                ${SAMPLE}_trimmed_2.fastq.gz \
+                | samtools view -Sb -o ${SAMPLE}_align.bam
+
+SAMPLE=SRR7890851_chr13
+bwa-mem2 mem -t 10 \
+                /groups/gli9/course_bios40132/WES/hg38.fa \
+                ${SAMPLE}_trimmed_1.fastq.gz \
+                ${SAMPLE}_trimmed_2.fastq.gz \
+                | samtools view -Sb -o ${SAMPLE}_align.bam
+
+# download picard software
+curl -L -o picard.jar https://github.com/broadinstitute/picard/releases/download/3.5.0/picard.jar
+
+# prepare bam for variant calling
+
+# step I: Adding Read Group (RG) to the BAM file header
+module load bio
+module load java
+SAMPLE=SRR7890850_chr13
+java -jar picard.jar AddOrReplaceReadGroups \
+    I=${SAMPLE}_align.bam \
+    O=${SAMPLE}_align_with_RG.bam \
+    SORT_ORDER=coordinate \
+    RGID="${SAMPLE}.rg" \
+    RGLB="${SAMPLE}.lib" \
+    RGPL=ILLUMINA \
+    RGPU="${SAMPLE}.unit" \
+    RGSM="${SAMPLE}" \
+    CREATE_INDEX=false
+
+SAMPLE=SRR7890851_chr13
+java -jar picard.jar AddOrReplaceReadGroups \
+    I=${SAMPLE}_align.bam \
+    O=${SAMPLE}_align_with_RG.bam \
+    SORT_ORDER=coordinate \
+    RGID="${SAMPLE}.rg" \
+    RGLB="${SAMPLE}.lib" \
+    RGPL=ILLUMINA \
+    RGPU="${SAMPLE}.unit" \
+    RGSM="${SAMPLE}" \
+    CREATE_INDEX=false
+
+# step II: Mark duplicates
+module load bio
+module load java
+SAMPLE=SRR7890850_chr13
+java -jar picard.jar MarkDuplicates \
+    I=${SAMPLE}_align_with_RG.bam \
+    O=${SAMPLE}_marked_duplicates.bam \
+    M=${SAMPLE}_duplicate_metrics.txt \
+    CREATE_INDEX=true \
+    REMOVE_DUPLICATES=false \
+    VALIDATION_STRINGENCY=SILENT
+
+SAMPLE=SRR7890851_chr13
+java -jar picard.jar MarkDuplicates \
+    I=${SAMPLE}_align_with_RG.bam \
+    O=${SAMPLE}_marked_duplicates.bam \
+    M=${SAMPLE}_duplicate_metrics.txt \
+    CREATE_INDEX=true \
+    REMOVE_DUPLICATES=false \
+    VALIDATION_STRINGENCY=SILENT
+
+
+# identify, quantify and differentiate somatic from germline
+tumor_sample=SRR7890850_chr13
+normal_sample=SRR7890851_chr13
+
+chmod 777 bigBedToBed
+./bigBedToBed https://hgdownload.soe.ucsc.edu/gbdb/hg38/exomeProbesets/S07604624_Regions.bb S07604624_Regions.hg38.bed
+
+module load java
+/groups/gli9/course_bios40132/WES/gatk4_env/bin/gatk Mutect2 \
+    -R /groups/gli9/course_bios40132/WES/hg38.fa \
+    -I ${tumor_sample}_marked_duplicates.bam \
+    -I ${normal_sample}_marked_duplicates.bam \
+    -normal ${normal_sample} \
+    -O somatic.vcf.gz \
+    -L S07604624_Regions.hg38.bed
+
+/groups/gli9/course_bios40132/WES/gatk4_env/bin/gatk FilterMutectCalls \
+    -V somatic.vcf.gz \
+    -O somatic.vcf.filter.gz \
+    -R /groups/gli9/course_bios40132/WES/hg38.fa
+
+gunzip -c somatic.vcf.filter.gz > final_mutations.txt
